@@ -12,6 +12,7 @@ IP_VERSIONS = ("dual", "ipv4", "ipv6", "ipv4-prefer", "ipv6-prefer")
 CONGESTION_CONTROLLERS = ("cubic", "bbr", "new_reno")
 BBR_PROFILES = ("", "standard", "conservative", "aggressive")
 TRAFFIC_PATTERN = re.compile(r"^\d+(\.\d+)?(\s+)?([kmgt]?bps)?$", re.I)
+SHA256_FINGERPRINT_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
 class QuotedStr(str):
@@ -118,6 +119,29 @@ def check_common_optional(item: dict[str, object]) -> bool:
     if "alpn" in item and type(item["alpn"]) != list:
         return False
 
+    return True
+
+
+def verify_fingerprint(item: dict[str, object]) -> bool:
+    # mihomo treats a malformed certificate pin as a fatal configuration error.
+    if "fingerprint" not in item:
+        return True
+
+    fingerprint = item.get("fingerprint")
+    if fingerprint in (None, ""):
+        item.pop("fingerprint", None)
+        return True
+
+    if type(fingerprint) != str:
+        if not utils.is_number(fingerprint):
+            return False
+        fingerprint = str(fingerprint)
+
+    fingerprint = utils.trim(fingerprint).replace(":", "").lower()
+    if not SHA256_FINGERPRINT_PATTERN.fullmatch(fingerprint):
+        return False
+
+    item["fingerprint"] = fingerprint
     return True
 
 

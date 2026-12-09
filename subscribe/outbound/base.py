@@ -13,6 +13,7 @@ from outbound.common import (
     finalize_auth,
     normalize_name,
     normalize_server,
+    verify_fingerprint,
 )
 
 
@@ -46,6 +47,8 @@ class OutboundVerifier(ABC):
             return False
 
         if not check_common_optional(item):
+            return False
+        if ctx.is_mihomo and not verify_fingerprint(item):
             return False
         if not self.verify_fields(item, ctx):
             return False
