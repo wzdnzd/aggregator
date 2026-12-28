@@ -960,6 +960,7 @@ GH_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
 | ---------- | ----------- | -------- | ------ |
 | `gist`     | GitHub Gist | 无限制   | ⭐⭐⭐⭐⭐  |
 | `pastegg`  | Paste.gg    | 有限制   | ⭐⭐⭐⭐   |
+| `edgeever` | EdgeEver    | 有限制   | ⭐⭐⭐⭐   |
 | `imperial` | ImperialBin | 有限制   | ⭐⭐⭐    |
 | `pastefy`  | Pastefy.app | 有限制   | ⭐⭐⭐    |
 | `qbin`     | QBin.me     | 有限制   | ⭐⭐     |
@@ -1106,7 +1107,39 @@ PUSH_TOKEN=your_pastefy_api_token
 PUSH_TOKEN=your_qbin_token
 ```
 
-#### 4.6 本地存储
+#### 4.6 EdgeEver 存储
+
+**优点**：支持 ETag 并发控制、文本附件更新
+**缺点**：需要可写的文本附件和 API Token
+
+```json
+{
+    "storage": {
+        "engine": "edgeever",
+        "base": "https://note.example.com",
+        "items": {
+            "premium-clash": {
+                "file_id": "resource-id"
+            }
+        }
+    }
+}
+```
+
+`file_id` 为资源详情接口中可用的附件资源 ID。`base` 为服务地址，可同时设置 `domain` 为公开分享地址；未设置时默认与 `base` 相同。生成的分享原始地址形如：
+
+```text
+https://note.example.com/share/asset/resource-id/raw
+```
+
+**必需环境变量**：
+```bash
+PUSH_TOKEN=eev_xxxxxxxxxxxxxxxxxxxx
+```
+
+API Token 需要同时具有 `read:resources` 和 `write:resources` 权限。推送时会先读取当前 `resource.sha256`，再通过 `If-Match` 覆盖内容；遇到并发冲突时会重新读取最新版本。
+
+#### 4.7 本地存储
 
 **优点**：完全控制、无限制、高速
 **缺点**：需要自行处理文件分发
@@ -1318,6 +1351,11 @@ classDiagram
         +api_address: str
         +method: POST
     }
+
+    class PushToEdgeEver {
+        +api_address: str
+        +method: PUT
+    }
     
     class PushToLocal {
         +method: local
@@ -1328,6 +1366,7 @@ classDiagram
     PushTo <|-- PushToImperial
     PushTo <|-- PushToPastefy
     PushTo <|-- PushToQBin
+    PushTo <|-- PushToEdgeEver
     PushTo <|-- PushToLocal
 ```
 

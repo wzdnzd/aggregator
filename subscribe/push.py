@@ -3,10 +3,12 @@
 # @Author  : wzdnzd
 # @Time    : 2022-07-15
 
+import hashlib
 import json
 import os
 import traceback
 import urllib
+import urllib.parse
 import urllib.request
 from http.client import HTTPResponse
 
@@ -538,7 +540,149 @@ class PushToQBin(PushToPastefy):
         return url
 
 
-SUPPORTED_ENGINES = set(["gist", "imperial", "pastefy", "pastegg", "qbin"] + [LOCAL_STORAGE])
+class PushToEdgeEver(PushTo):
+    """https://edgeever.com"""
+
+    def __init__(self, token: str, base: str = "", domain: str = "") -> None:
+        base = utils.trim(base).removesuffix("/")
+        if not isurl(base):
+            raise ValueError(f"[PushError] invalid base address for edgeever: {base}")
+
+        domain = utils.trim(domain).removesuffix("/") or base
+        if not isurl(domain):
+            raise ValueError(f"[PushError] invalid domain address for edgeever: {domain}")
+
+        super().__init__(token=token, base=base, domain=domain)
+
+        self.name = "edgeever"
+        self.method = "PUT"
+        self.api_address = base
+
+    @staticmethod
+    def _resource_id(item: StorageItem) -> str:
+        if not isinstance(item, StorageItem):
+            return ""
+
+        return utils.trim(item.file_id)
+
+    @staticmethod
+    def _content_type(filename: str) -> str:
+        filename = utils.trim(filename).lower()
+        if filename.endswith((".md", ".markdown")):
+            return "text/markdown; charset=utf-8"
+        if filename.endswith(".json"):
+            return "application/json; charset=utf-8"
+        if filename.endswith((".yaml", ".yml")):
+            return "application/yaml; charset=utf-8"
+        return "text/plain; charset=utf-8"
+
+    def validate(self, item: StorageItem) -> bool:
+        return bool(self.token and self._resource_id(item))
+
+    def _generate_payload(self, content: str, item: StorageItem) -> tuple[str, str, dict]:
+        # EdgeEver updates require a prior metadata read and ETag-based conditional write.
+        raise NotImplementedError
+
+    def _api_headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self.token}",
+            "Accept": "application/json",
+            "User-Agent": utils.USER_AGENT,
+        }
+
+    def _detail_url(self, item: StorageItem) -> str:
+        resource_id = urllib.parse.quote(self._resource_id(item), safe="")
+        return f"{self.api_address}/api/v1/resources/{resource_id}/detail"
+
+    def _etag(self, content: str) -> str:
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+    def _matching_etag(self, item: StorageItem) -> str:
+        request = urllib.request.Request(url=self._detail_url(item), headers=self._api_headers(), method="GET")
+        with urllib.request.urlopen(request, timeout=60, context=utils.CTX) as response:
+            detail = json.load(response)
+            response_etag = response.headers.get("ETag") or ""
+
+        resource = detail.get("resource", {}) if isinstance(detail, dict) else {}
+        etag = utils.trim(resource.get("sha256", "")) if isinstance(resource, dict) else ""
+        if not etag:
+            etag = utils.trim(response_etag.strip('"'))
+        if not etag:
+            raise ValueError("metadata response does not contain an ETag")
+
+        return etag
+
+    def _update_content(self, content: str, item: StorageItem, retry: int) -> bool:
+        resource_id = urllib.parse.quote(self._resource_id(item), safe="")
+        url = f"{self.api_address}/api/v1/assets/files/{resource_id}/content"
+        for _ in range(retry):
+            etag = self._matching_etag(item)
+            if etag == self._etag(content):
+                return True
+
+            headers = self._api_headers()
+            headers.update(
+                {
+                    "Content-Type": self._content_type(item.filename),
+                    "If-Match": f'"{etag}"',
+                }
+            )
+            request = urllib.request.Request(
+                url=url,
+                data=content.encode("utf-8"),
+                headers=headers,
+                method=self.method,
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=60, context=utils.CTX) as response:
+                    body = response.read()
+                    result = json.loads(body) if body else {}
+                    new_etag = utils.trim(result.get("etag", "")) if isinstance(result, dict) else ""
+                    resource = result.get("resource", {}) if isinstance(result, dict) else {}
+                    if not new_etag and isinstance(resource, dict):
+                        new_etag = utils.trim(resource.get("sha256", ""))
+                    if not new_etag:
+                        new_etag = utils.trim((response.headers.get("ETag") or "").strip('"'))
+                    return not new_etag or new_etag == self._etag(content)
+            except urllib.error.HTTPError as e:
+                if e.code != 409:
+                    raise
+
+        return False
+
+    def push_to(self, content: str, item: StorageItem, group: str = "", retry: int = 5, **kwargs: object) -> bool:
+        if not self.validate(item):
+            logger.error(f"[PushError] push config is invalidate, domain: {self.name}")
+            return False
+        if kwargs.get("payload"):
+            logger.error(f"[PushError] payload is not supported by {self.name}")
+            return False
+        if item.local:
+            self._storage(content=content, filename=item.local)
+
+        try:
+            success = retry > 0 and self._update_content(content=content, item=item, retry=retry)
+            if success:
+                logger.info(f"[PushSuccess] push subscribes information to {self.name} successed, group=[{group}]")
+                return True
+            logger.info(f"[PushInfo] push subscribes information to {self.name} failed, group=[{group}]")
+            return False
+        except Exception:
+            self._error_handler(group=group)
+            return False
+
+    def filter_push(self, items: dict[str, StorageItem]) -> dict[str, StorageItem]:
+        return {key: item for key, item in items.items() if key and self.validate(item=item)}
+
+    def raw_url(self, item: StorageItem) -> str:
+        resource_id = self._resource_id(item)
+        if not self.token or not resource_id:
+            return ""
+
+        return f"{self.domain}/share/asset/{urllib.parse.quote(resource_id, safe='')}/raw"
+
+
+SUPPORTED_ENGINES = set(["edgeever", "gist", "imperial", "pastefy", "pastegg", "qbin"] + [LOCAL_STORAGE])
 
 
 def get_instance(storage: StorageConfig) -> PushTo:
@@ -557,7 +701,9 @@ def get_instance(storage: StorageConfig) -> PushTo:
         return PushToGist(token=token)
 
     base, domain = utils.trim(storage.base), utils.trim(storage.domain)
-    if engine == "imperial":
+    if engine == "edgeever":
+        return PushToEdgeEver(token=token, base=base or domain, domain=domain or base)
+    elif engine == "imperial":
         return PushToImperial(token=token, base=base, domain=domain)
     elif engine == "pastefy":
         return PushToPastefy(token=token, base=base or domain)

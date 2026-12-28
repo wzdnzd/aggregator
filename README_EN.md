@@ -648,7 +648,36 @@ PUSH_TOKEN=your_pastefy_api_token
 PUSH_TOKEN=your_qbin_token
 ```
 
-#### 4.6 Local Storage
+#### 4.6 EdgeEver Storage
+
+```json
+{
+    "storage": {
+        "engine": "edgeever",
+        "base": "https://note.example.com",
+        "items": {
+            "config-name": {
+                "file_id": "resource-id"
+            }
+        }
+    }
+}
+```
+
+`file_id` must identify an editable text attachment. `domain` optionally sets the public share origin and defaults to `base`. A generated raw URL looks like:
+
+```text
+https://note.example.com/share/asset/resource-id/raw
+```
+
+**Environment Variables:**
+```bash
+PUSH_TOKEN=eev_xxxxxxxxxxxxxxxxxxxx
+```
+
+The token needs both `read:resources` and `write:resources` scopes. Each update reads the current resource hash and uses ETag-based `If-Match` concurrency control, retrying with fresh metadata after a conflict.
+
+#### 4.7 Local Storage
 
 Configure storage backends for output:
 
@@ -887,6 +916,11 @@ classDiagram
         +method: POST
     }
 
+    class PushToEdgeEver {
+        +api_address: str
+        +method: PUT
+    }
+
     class PushToLocal {
         +method: local
     }
@@ -896,6 +930,7 @@ classDiagram
     PushTo <|-- PushToImperial
     PushTo <|-- PushToPastefy
     PushTo <|-- PushToQBin
+    PushTo <|-- PushToEdgeEver
     PushTo <|-- PushToLocal
 ```
 
