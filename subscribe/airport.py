@@ -571,8 +571,10 @@ class AirPort:
     ) -> list[dict[str, object]]:
         source = nodes if isinstance(nodes, NodeInput) else self.nodes
         collected = []
-        chars = utils.random_chars(length=3, punctuation=False)
-        artifact = f"{self.name}-{chars}"
+
+        def next_artifact(kind: str) -> str:
+            token = f"{os.getpid()}-{time.time_ns()}-{os.urandom(4).hex()}"
+            return f"{self.name}-{token}-{kind}"
 
         for url in source.subscribe_list():
             text = self._fetch_text(url, retry)
@@ -584,7 +586,7 @@ class AirPort:
             collected.extend(
                 self.decode(
                     text=text,
-                    artifact=f"{artifact}-sub",
+                    artifact=next_artifact("sub"),
                     program=bin_name,
                     ignore=ignore_exclude,
                     special=special_protocols,
@@ -596,7 +598,7 @@ class AirPort:
             collected.extend(
                 self.decode(
                     text="\n".join(source.uris),
-                    artifact=f"{artifact}-uri",
+                    artifact=next_artifact("uri"),
                     program=bin_name,
                     ignore=ignore_exclude,
                     special=special_protocols,
@@ -829,7 +831,7 @@ class AirPort:
                 return []
 
             time.sleep(random.random())
-            success = subconverter.convert(binname=program, artifact=artifact)
+            success = subconverter.convert(binname=program, artifact=artifact, cleanup=True)
             logger.info(f"subconverter completed, artifact: [{artifact}]\tsuccess=[{success}]")
 
             os.remove(v2ray_file)

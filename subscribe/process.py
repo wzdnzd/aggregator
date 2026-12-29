@@ -186,8 +186,7 @@ def aggregate(args: argparse.Namespace) -> None:
 
     # fetch all subscriptions
     generate_conf = os.path.join(PATH, "subconverter", "generate.ini")
-    if os.path.exists(generate_conf) and os.path.isfile(generate_conf):
-        os.remove(generate_conf)
+    subconverter.clear_conf(generate_conf)
 
     logger.info(f"start fetch all subscriptions, count: [{len(tasks)}]")
     results = utils.multi_process_run(func=workflow.executewrapper, tasks=tasks)
@@ -271,8 +270,7 @@ def aggregate(args: argparse.Namespace) -> None:
             artifact = f"convert_{target}"
             dest_file = subconverter.get_filename(target=target)
 
-            if os.path.exists(generate_conf) and os.path.isfile(generate_conf):
-                os.remove(generate_conf)
+            subconverter.clear_conf(generate_conf)
 
             success = subconverter.generate_conf(
                 filepath=generate_conf,
@@ -287,7 +285,7 @@ def aggregate(args: argparse.Namespace) -> None:
                 logger.error(f"cannot generate subconverter config file, group: {k}, target: {target}")
                 continue
 
-            if subconverter.convert(binname=subconverter_bin, artifact=artifact):
+            if subconverter.convert(binname=subconverter_bin, artifact=artifact, cleanup=True):
                 filepath = os.path.join(PATH, "subconverter", dest_file)
 
                 if not os.path.exists(filepath) or not os.path.isfile(filepath):
@@ -314,7 +312,8 @@ def aggregate(args: argparse.Namespace) -> None:
                 )
 
             # clean workspace
-            workflow.cleanup(os.path.join(PATH, "subconverter"), [dest_file, "generate.ini"])
+            subconverter.clear_conf(generate_conf)
+            workflow.cleanup(os.path.join(PATH, "subconverter"), [dest_file])
 
             if content and not persisted:
                 filename = os.path.join(PATH, "data", f"{k}-{dest_file}")

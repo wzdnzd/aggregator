@@ -209,8 +209,7 @@ def convert_proxies(
         yaml.dump({"proxies": proxies}, handle, allow_unicode=True)
 
     generate_conf = os.path.join(workspace, "generate.ini")
-    if os.path.exists(generate_conf) and os.path.isfile(generate_conf):
-        os.remove(generate_conf)
+    subconverter.clear_conf(generate_conf)
 
     success = subconverter.generate_conf(
         filepath=generate_conf,
@@ -224,7 +223,7 @@ def convert_proxies(
     )
     if not success:
         return ""
-    if not subconverter.convert(binname=subconverter_bin, artifact=artifact):
+    if not subconverter.convert(binname=subconverter_bin, artifact=artifact, cleanup=True):
         return ""
 
     converted = os.path.join(workspace, dest_file)

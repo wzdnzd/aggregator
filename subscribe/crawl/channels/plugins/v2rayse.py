@@ -339,8 +339,7 @@ def fetch(params: dict[str, object], ctx: PluginContext | None = None) -> list[d
         yaml.add_representer(QuotedStr, quoted_scalar)
         yaml.dump(data, f, allow_unicode=True)
 
-    if os.path.exists(generate) and os.path.isfile(generate):
-        os.remove(generate)
+    subconverter.clear_conf(generate)
 
     success = subconverter.generate_conf(generate, artifact, source, dest, "mixed" if mixed else "clash")
     if not success:
@@ -349,7 +348,7 @@ def fetch(params: dict[str, object], ctx: PluginContext | None = None) -> list[d
         content = yaml.dump(data=data, allow_unicode=True)
     else:
         _, program = which_bin()
-        if subconverter.convert(binname=program, artifact=artifact):
+        if subconverter.convert(binname=program, artifact=artifact, cleanup=True):
             filepath = os.path.join(datapath, dest)
             if not os.path.exists(filepath) or not os.path.isfile(filepath):
                 logger.error(f"[V2RaySE] converted file {filepath} not found")
@@ -365,7 +364,8 @@ def fetch(params: dict[str, object], ctx: PluginContext | None = None) -> list[d
                     return tasks
 
         # clean workspace
-        workflow.cleanup(datapath, filenames=[source, dest, "generate.ini"])
+        subconverter.clear_conf(generate)
+        workflow.cleanup(datapath, filenames=[source, dest])
 
     # persist to a local file first to prevent data loss
     filename = os.path.join(os.path.dirname(datapath), "data", "v2rayse.txt")

@@ -237,8 +237,7 @@ def aggregate(args: argparse.Namespace) -> None:
 
     logger.info(f"start generate subscribes information, tasks: {len(tasks)}")
     generate_conf = os.path.join(PATH, "subconverter", "generate.ini")
-    if os.path.exists(generate_conf) and os.path.isfile(generate_conf):
-        os.remove(generate_conf)
+    subconverter.clear_conf(generate_conf)
 
     results = pipeline.execute_tasks(tasks)
     proxies = list(itertools.chain.from_iterable([x[1] for x in results if x]))
@@ -318,8 +317,7 @@ def aggregate(args: argparse.Namespace) -> None:
         yaml.add_representer(clash.QuotedStr, clash.quoted_scalar)
         yaml.dump(data, f, allow_unicode=True)
 
-    if os.path.exists(generate_conf) and os.path.isfile(generate_conf):
-        os.remove(generate_conf)
+    subconverter.clear_conf(generate_conf)
 
     targets, records = [], {}
     for target in args.targets:
@@ -336,7 +334,7 @@ def aggregate(args: argparse.Namespace) -> None:
             logger.error(f"cannot generate subconverter config file for target: {t[2]}")
             continue
 
-        if subconverter.convert(binname=subconverter_bin, artifact=t[0]):
+        if subconverter.convert(binname=subconverter_bin, artifact=t[0], cleanup=True):
             filepath = os.path.join(DATA_BASE, t[1])
             shutil.move(os.path.join(PATH, "subconverter", t[1]), filepath)
 
