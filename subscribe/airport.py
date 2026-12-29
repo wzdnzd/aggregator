@@ -31,6 +31,7 @@ from outbound import verify
 
 import subconverter
 from clash import is_mihomo
+from preprocess import clean_yaml_text, prepare_text
 
 EMAILS_DOMAINS = [
     "gmail.com",
@@ -81,21 +82,6 @@ def str_constructor(loader: yaml.Loader, node: yaml.Node) -> str:
 
 yaml.SafeLoader.add_constructor("str", str_constructor)
 yaml.FullLoader.add_constructor("str", str_constructor)
-
-_UNQUOTED_IPV6 = re.compile(
-    r"(?im)(?P<pre>(?:^|[\s,{])(?:server|ip|ipv6)\s*:\s*)" r'(?P<val>(?![\'"])\S*:\S*)' r"(?P<post>\s*(?:,|\}|$|\n|#))"
-)
-
-
-def quote_unquoted_ipv6(document: str) -> str:
-    if not document:
-        return ""
-
-    def replacer(match: re.Match[str]) -> str:
-        return f'{match.group("pre")}"{match.group("val")}"{match.group("post")}'
-
-    return _UNQUOTED_IPV6.sub(replacer, document)
-
 
 def lookup(name: str) -> Category:
     name = utils.trim(name)
@@ -576,6 +562,21 @@ class AirPort:
             token = f"{os.getpid()}-{time.time_ns()}-{os.urandom(4).hex()}"
             return f"{self.name}-{token}-{kind}"
 
+        def decode_text(text: str, kind: str) -> list[dict[str, object]]:
+            result = []
+            for chunk in prepare_text(text):
+                result.extend(
+                    self.decode(
+                        text=chunk,
+                        artifact=next_artifact(kind),
+                        program=bin_name,
+                        ignore=ignore_exclude,
+                        special=special_protocols,
+                        do_verify=False,
+                    )
+                )
+            return result
+
         for url in source.subscribe_list():
             text = self._fetch_text(url, retry)
             if not text or (
@@ -583,28 +584,10 @@ class AirPort:
             ):
                 logger.error(f"[ParseError] cannot found any proxies, subscribe: {utils.mask(url=url)}")
                 continue
-            collected.extend(
-                self.decode(
-                    text=text,
-                    artifact=next_artifact("sub"),
-                    program=bin_name,
-                    ignore=ignore_exclude,
-                    special=special_protocols,
-                    do_verify=False,
-                )
-            )
+            collected.extend(decode_text(text, "sub"))
 
         if source.uris:
-            collected.extend(
-                self.decode(
-                    text="\n".join(source.uris),
-                    artifact=next_artifact("uri"),
-                    program=bin_name,
-                    ignore=ignore_exclude,
-                    special=special_protocols,
-                    do_verify=False,
-                )
-            )
+            collected.extend(decode_text("\n".join(source.uris), "uri"))
 
         collected.extend([item for item in source.proxies if isinstance(item, dict)])
         if not collected:
@@ -727,25 +710,8 @@ class AirPort:
         use_subconverter: bool = True,
         do_verify: bool = True,
     ) -> list[dict[str, object]]:
-        def clean_text(document: str) -> str:
-            document = utils.trim(text=document)
-            if not document:
-                return ""
-
-            url_decode = lambda m: (
-                f'"name": "{urllib.parse.unquote(m.group(1))}",'
-                if m and m.group(1)
-                else f'"name": "{utils.random_chars(6)}",'
-            )
-            document = re.sub(r'"name":(?:\s+)?"(%.*)",', url_decode, document, flags=re.I)
-
-            add_quote = lambda m: f"- '{m.group(1)}'" if m and m.group(1) else f"- '{utils.random_chars(6)}'"
-            document = re.sub(r'-\s+("?%.*"?)', add_quote, document, flags=re.I)
-
-            return document
-
         def load_nodes(document: str) -> list[dict[str, object]]:
-            document = quote_unquoted_ipv6(clean_text(document))
+            document = clean_yaml_text(document)
             if not document:
                 return []
 
@@ -803,49 +769,53 @@ class AirPort:
             ):
                 text = base64.b64encode(text.encode(encoding="UTF8")).decode(encoding="UTF8")
 
-            try:
-                with open(v2ray_file, "w+", encoding="UTF8") as f:
-                    f.write(text)
-                    f.flush()
-            except:
-                if os.path.exists(v2ray_file):
-                    os.remove(v2ray_file)
-
-                logger.error(f"save file failed, artifact: {artifact}")
-                traceback.print_exc()
-
             generate_conf = os.path.join(PATH, "subconverter", "generate.ini")
-            success = subconverter.generate_conf(
-                generate_conf,
-                artifact,
-                f"{artifact}.txt",
-                f"{artifact}.yaml",
-                "clash",
-                True,
-                True,
-                ignore,
-            )
-            if not success:
-                logger.error("cannot generate subconverter config file")
-                os.remove(v2ray_file)
-                return []
-
-            time.sleep(random.random())
-            success = subconverter.convert(binname=program, artifact=artifact, cleanup=True)
-            logger.info(f"subconverter completed, artifact: [{artifact}]\tsuccess=[{success}]")
-
-            os.remove(v2ray_file)
-            if not success:
-                return []
-
-            document = ""
             try:
+                try:
+                    with open(v2ray_file, "w+", encoding="UTF8") as f:
+                        f.write(text)
+                        f.flush()
+                except Exception:
+                    logger.error(f"save file failed, artifact: {artifact}")
+                    traceback.print_exc()
+                    return []
+
+                success = subconverter.generate_conf(
+                    generate_conf,
+                    artifact,
+                    f"{artifact}.txt",
+                    f"{artifact}.yaml",
+                    "clash",
+                    True,
+                    True,
+                    ignore,
+                )
+                if not success:
+                    logger.error("cannot generate subconverter config file")
+                    return []
+
+                time.sleep(random.random())
+                success = subconverter.convert(binname=program, artifact=artifact, cleanup=True)
+                logger.info(f"subconverter completed, artifact: [{artifact}]\tsuccess=[{success}]")
+                if not success:
+                    return []
+
+                if not os.path.isfile(clash_file):
+                    logger.error(f"subconverter output not found, artifact: [{artifact}]")
+                    return []
+
                 with open(clash_file, "r", encoding="utf8", errors="ignore") as reader:
                     document = reader.read()
+                nodes = load_nodes(document)
             finally:
-                if os.path.exists(clash_file):
-                    os.remove(clash_file)
-            nodes = load_nodes(document)
+                for filepath in (v2ray_file, clash_file):
+                    try:
+                        os.remove(filepath)
+                    except FileNotFoundError:
+                        pass
+                    except OSError as exc:
+                        logger.warning(f"cannot remove temporary file: {filepath}, message: {exc}")
+                subconverter.remove_conf(generate_conf, artifact)
         else:
             nodes = load_nodes(text)
 
