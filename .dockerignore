@@ -2,3 +2,12 @@
 *.pyc
 .git
 __pycache__
+.venv
+venv
+.env*
+manager
+data/*
+clash/*
+!clash/Country.mmdb
+subconverter/*
+!subconverter/emoji.custom.toml

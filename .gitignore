@@ -134,3 +134,10 @@ config.yaml
 generate.ini
 config.json
 config.local.json
+
+# Downloaded binaries and subconverter runtime
+/clash/mihomo
+/clash/mihomo.exe
+/clash/clash-*
+/subconverter/*
+!/subconverter/emoji.custom.toml

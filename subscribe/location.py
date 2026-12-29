@@ -22,7 +22,7 @@ from typing import Optional
 
 import utils
 import yaml
-from executable import which_bin
+from binaries import which_bin
 from geoip2 import database
 from iplibrary import create_library, get_providers, resolve_egress_ipv4
 from logger import logger

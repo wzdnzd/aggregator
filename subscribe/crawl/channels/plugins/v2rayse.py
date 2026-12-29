@@ -22,7 +22,7 @@ from airport import AirPort
 from config.models import StorageItem
 from crawl.helpers import naming_task
 from crawl.models import ChannelResult
-from executable import which_bin
+from binaries import which_bin
 from logger import logger
 from origin import Origin
 from push import PushTo

@@ -32,12 +32,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
+          fetch-depth: 1
 
-      - name: Prepare
-        uses: actions/setup-python@v5
+      - name: Setup Python
+        uses: actions/setup-python@v7
         with:
           python-version: "3.x"
           architecture: "x64"
@@ -45,6 +46,23 @@ jobs:
 
       - name: Install
         run: pip3 install -r requirements.txt
+
+      - name: Binary Cache Week
+        id: cache-week
+        run: echo "week=$(date -u +%Y-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Binaries
+        uses: actions/cache@v6
+        with:
+          path: |
+            clash/mihomo
+            subconverter/
+          key: binaries-v1-${{ runner.os }}-${{ steps.cache-week.outputs.week }}
+          restore-keys: |
+            binaries-v1-${{ runner.os }}-
+
+      - name: Prepare Binaries
+        run: python -u subscribe/binaries.py
 
       - name: Check
         run: |

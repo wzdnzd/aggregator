@@ -2,6 +2,7 @@
 
 from config.models import (
     CONVERT_TARGETS,
+    TARGET_ALIASES,
     CrawlConfig,
     GithubConfig,
     GoogleConfig,
@@ -23,10 +24,12 @@ from config.models import (
     TwitterConfig,
     UpdateConfig,
     YandexConfig,
+    normalize_target,
 )
 
 __all__ = [
     "CONVERT_TARGETS",
+    "TARGET_ALIASES",
     "CrawlConfig",
     "GithubConfig",
     "GoogleConfig",
@@ -48,4 +51,5 @@ __all__ = [
     "TwitterConfig",
     "UpdateConfig",
     "YandexConfig",
+    "normalize_target",
 ]

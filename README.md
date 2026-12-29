@@ -17,13 +17,38 @@
 
 - **🕷️ 多源爬取** - Telegram、GitHub、Google、Yandex、Twitter 等
 - **🔍 智能验证** - 自动检测代理活性和质量
-- **🔄 格式转换** - 支持 Clash、V2Ray、SingBox 等格式
+- **🔄 格式转换** - 支持 Clash、Mixed、SingBox 等格式
 - **💾 灵活存储** - GitHub Gist、PasteGG、Imperial 等多种后端
 - **🔌 插件系统** - 可扩展的自定义爬取架构
 - **⚡ 高效处理** - 多线程并发，批量处理
 
 ### 🌐 支持协议
 VMess | Trojan | SS | SSR | Snell | Hysteria2 | VLESS | Hysteria | TUIC | AnyTLS | HTTP | SOCKS
+
+## 🛠️ 运行环境准备
+
+仓库不再内置 mihomo / subconverter 二进制，**无需 Git LFS**，直接克隆即可：
+
+```bash
+git clone https://github.com/wzdnzd/aggregator.git
+cd aggregator
+pip install -r requirements.txt
+```
+
+二进制会在程序使用时自动下载到 `clash/`（`mihomo` / `mihomo.exe`）和 `subconverter/`（`subconverter` / `subconverter.exe`）。也可以提前在仓库内用一行命令调用本地脚本准备：
+
+```bash
+# Linux / macOS / Git Bash
+./cmd/download-binaries.sh
+
+# Windows PowerShell
+.\cmd\download-binaries.ps1
+
+# Windows CMD
+cmd\download-binaries.cmd
+```
+
+脚本直接调用本地的 `subscribe/binaries.py`，支持透传 `--dest`、`--gh-proxy`、`--mihomo-version` 等参数；`v2ray` / `v2rayn` 在配置和命令行中会自动映射为 `mixed`。详见 [完整文档 - 按需二进制与下载定制](README_CN.md#按需二进制与下载定制)。
 
 ## 🚀 两种使用方式
 
@@ -55,7 +80,7 @@ python subscribe/process.py -s my-config.json
 python subscribe/collect.py \
     -g username/gist-id \
     -k your-github-token \
-    -t clash v2ray singbox
+    -t clash mixed singbox
 ```
 
 **适用场景**：
@@ -169,6 +194,7 @@ python subscribe/process.py -s config.json -n 128
 | Token 无效   | 检查 GitHub Token 权限和有效期             |
 | 网络超时     | 增加超时 `-t 15000` 或减少线程 `-n 16`     |
 | 无代理输出   | 检查爬取源配置和网络连接                   |
+| 二进制下载失败 | 使用 `./cmd/download-binaries.sh --gh-proxy <镜像前缀>` 或 `--proxy <代理地址>` 手动准备 |
 
 
 ### 插件开发

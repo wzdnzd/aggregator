@@ -13,7 +13,7 @@ import sys
 import time
 import traceback
 
-import executable
+import binaries
 import location
 import pipeline
 import push
@@ -152,7 +152,7 @@ def aggregate(args: argparse.Namespace) -> None:
     if not args or not isinstance(args, argparse.Namespace):
         return
 
-    clash_bin, subconverter_bin = executable.which_bin()
+    clash_bin, subconverter_bin = binaries.which_bin()
     display = not args.invisible
     retry = min(max(1, args.retry), 10)
 

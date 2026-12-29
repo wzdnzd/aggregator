@@ -3,6 +3,7 @@
 ## 📋 目录
 - [使用指南](#使用指南)
 - [快速开始](#快速开始)
+- [按需二进制与下载定制](#按需二进制与下载定制)
 - [配置详解](#配置详解)
 - [故障排除](#故障排除)
 
@@ -260,7 +261,25 @@ pip install -r requirements.txt
 conda install --file requirements.txt
 ```
 
-#### 3. 验证安装
+#### 3. 准备二进制文件（可选）
+mihomo 和 subconverter 默认在首次使用时按需下载；如需提前下载到指定目录，可直接运行仓库内的一键脚本（脚本直接调用本地 `subscribe/binaries.py`）：
+
+```bash
+# Linux / macOS / Git Bash
+./cmd/download-binaries.sh
+
+# Windows PowerShell
+.\cmd\download-binaries.ps1
+
+# Windows CMD
+cmd\download-binaries.cmd
+
+# 指定统一输出目录（所有脚本均支持透传参数）
+./cmd/download-binaries.sh --dest /path/to/bin
+```
+详见下文 [按需二进制与下载定制](#按需二进制与下载定制)。
+
+#### 4. 验证安装
 ```bash
 # 检查 Python 版本
 python --version
@@ -376,7 +395,7 @@ python subscribe/collect.py [选项]
 ```bash
 -g, --gist USER/GIST_ID     # GitHub Gist 信息（必需）
 -k, --key TOKEN             # GitHub 个人访问令牌（必需）
--t, --targets FORMAT...     # 输出格式（默认：clash,v2ray,singbox）
+-t, --targets FORMAT...     # 输出格式（默认：clash mixed singbox；v2ray/v2rayn 作为 mixed 别名可用）
 -n, --num THREADS           # 线程数（默认：64）
 -p, --pages COUNT           # 爬取页数（默认：无限制）
 -f, --flow GB               # 最小剩余流量（GB）
@@ -399,8 +418,8 @@ python subscribe/collect.py [选项]
 # 基本收集
 python subscribe/collect.py -g username/gist_id -k your_token
 
-# 指定输出格式
-python subscribe/collect.py -g username/gist_id -k your_token -t clash v2ray
+# 指定输出格式（v2ray 也可填写，会自动映射为 mixed）
+python subscribe/collect.py -g username/gist_id -k your_token -t clash mixed
 
 # 高质量过滤
 python subscribe/collect.py -g username/gist_id -k your_token -f 50 -l 168
@@ -426,11 +445,8 @@ CUSTOMIZE_LINK=https://example.com      # 自定义机场列表URL
 ```
 
 **输出格式支持**：
-- `clash` - Clash 配置文件
-- `v2ray` - V2Ray 订阅链接
-- `singbox` - SingBox 配置文件
-- `mixed` - 混合格式
-- 其他 subconverter 支持的格式
+- 标准 `target` 列表：`clash`、`singbox`、`mixed`、`clashr`、`quan`、`quanx`、`loon`、`ss`、`sssub`、`ssd`、`ssr`、`surfboard`、`surge`
+- 别名：`v2ray` 和 `v2rayn` 仍可在命令行或配置文件中填写，二者均自动映射为 `mixed`
 
 ---
 
@@ -445,6 +461,108 @@ CUSTOMIZE_LINK=https://example.com      # 自定义机场列表URL
 | 适用场景   | 复杂需求、定制化   | 个人使用、快速收集 |
 | 存储后端   | 支持所有           | 仅 GitHub Gist     |
 | 爬取源     | 可配置所有源       | 自动收集机场       |
+
+## 按需二进制与下载定制
+
+### 基本原则
+
+1. **本地优先**：只要目标二进制文件存在、非空且不是 Git LFS 指针文件，就直接使用本地文件（不校验文件大小或版本号）。只有缺失或不可用时才会下载；下载失败会自动重试并切换候选源。
+2. **统一命名**：
+   - mihomo：Linux / macOS 为 `mihomo`，Windows 为 `mihomo.exe`，默认位于 `<仓库>/clash/`。
+   - subconverter：Linux / macOS 为 `subconverter`，Windows 为 `subconverter.exe`，默认位于 `<仓库>/subconverter/`。
+3. **旧命名自动重命名**：本地存在旧命名的 mihomo（如 `clash/clash-windows-amd.exe`、`clash/clash-linux-amd`、`clash/clash-darwin-arm` 或 `clash/clash-windows.exe` 等）时，默认**重命名**为新名字 `mihomo[.exe]`，不复制、不保留旧文件。
+4. **幂等与并发安全**：下载在临时目录完成并校验后再落位；进程内锁与跨进程文件锁避免并发重复下载或写坏文件。可用 `--force` 强制重新下载。
+5. **配置优先级**：命令行参数 > 环境变量 > 默认值。
+
+### 下载源与回退顺序
+
+#### mihomo
+
+- 默认从 [MetaCubeX/mihomo Releases](https://github.com/MetaCubeX/mihomo/releases) 下载最新版本（先读取 `version.txt` 解析 tag，失败再回退 `releases/latest` 重定向解析；也支持 `--mihomo-version` 指定 tag）。
+- 资产命名：`mihomo-{os}-{arch}-{tag}.gz`（Linux/macOS 标准版）或 `mihomo-windows-{arch}-{tag}.zip`（Windows）。
+- `clash/Country.mmdb` 继续随仓库分发，不受影响。
+
+#### subconverter
+
+按 `--subconverter-sources` 指定的顺序依次尝试，默认顺序为 `extended,asdlok-actions,asdlok-release`：
+
+| 源标识 | 来源 | 支持平台 | 说明 |
+| ------ | ---- | -------- | ---- |
+| `extended` | [Aethersailor/SubConverter-Extended](https://github.com/Aethersailor/SubConverter-Extended/releases) | Windows amd64、Linux amd64/arm64/armv7（**跳过 macOS**） | 首选；下载后校验 `SHA256SUMS`（校验文件不可达时跳过校验并告警），完整解压拷贝到 `subconverter/` 目录；默认 `Custom_Clash.ini` 保持上游默认不做修改 |
+| `asdlok-actions` | [asdlokj1qpi233/subconverter Actions](https://github.com/asdlokj1qpi233/subconverter/actions) | `build.yml` 产出的各平台 artifact | 通过 `nightly.link` 直接下载 zip，**不使用也不需要 GitHub Token**；`--gh-proxy` 不会套用到 `nightly.link`。上游 artifact 有保留期限或 `nightly.link` 故障时自动回退下一源 |
+| `asdlok-release` | [asdlokj1qpi233/subconverter Releases](https://github.com/asdlokj1qpi233/subconverter/releases) | Linux / macOS / Windows 各预编译架构 | 兜底源；Linux/macOS 为 `.tar.gz`，Windows 为 `.7z`（解压依次尝试 `py7zr`、系统 `7z`/`7za`、Windows 自带 `tar.exe`） |
+
+- macOS 平台会自动跳过 `extended`，优先尝试 `asdlok-actions`，再回退 `asdlok-release`。
+- 指定 `--subconverter-url` 或 `--mihomo-url` 后，自定义地址会**优先尝试**；失败后会继续尝试默认源以保证下载成功。如需 subconverter **只使用自定义地址而不回退**，加上 `--subconverter-sources none` 即可（mihomo 自定义地址失败时始终回退官方默认 release）。
+- 转换兼容性：Extended 默认拒绝以本地文件路径作为 `url=` 输入（`untrusted_source`），项目会在调用 `convert` 时自动把本地中间文件临时映射到 `127.0.0.1` 随机端口的只读内存 HTTP 地址，转换结束自动恢复 `generate.ini`，无需手动干预。Linux 下若包内附带动态加载器（`ld-linux-*.so*`），运行时会自动通过加载器及库路径启动，以适配不同发行版的 glibc。
+
+### `cmd/` 一行命令脚本
+
+三个脚本都位于 `cmd/` 下，**只调用本仓库本地的 `subscribe/binaries.py`**（相对脚本目录定位 `../subscribe/binaries.py`），并将所有参数原样透传：
+
+| 环境 | 一行命令（在仓库根目录执行） |
+| ---- | ---------------------------- |
+| Linux / macOS / Git Bash | `./cmd/download-binaries.sh` 或 `sh cmd/download-binaries.sh` |
+| Windows PowerShell（5.1 / 7+） | `.\cmd\download-binaries.ps1`（或 `pwsh -NoLogo -NoProfile -File .\cmd\download-binaries.ps1`） |
+| Windows CMD | `cmd\download-binaries.cmd` |
+
+常用示例：
+
+```bash
+# 全部准备到默认目录（clash/ 与 subconverter/）
+./cmd/download-binaries.sh
+
+# 只准备 mihomo，并指定输出目录
+./cmd/download-binaries.sh --only mihomo --mihomo-dir /data/bin
+```
+
+PowerShell 下指定目录与镜像示例：
+
+```powershell
+.\cmd\download-binaries.ps1 --only subconverter --subconverter-dir D:\aggregator-sub --gh-proxy https://your-mirror.example --emoji-custom D:\my-emoji.toml
+```
+
+### 参数与环境变量
+
+| 参数 | 环境变量 | 默认值 | 说明 |
+| ---- | -------- | ------ | ---- |
+| `--only` | `BINARIES_ONLY` | `all` | 只准备指定组件：`all` / `mihomo` / `subconverter` |
+| `--dest` | `BINARIES_DEST` | 空 | 两个组件共用的输出目录（会被下面的单独目录参数覆盖） |
+| `--mihomo-dir` | `MIHOMO_DIR` | `<仓库>/clash` | mihomo 输出目录 |
+| `--subconverter-dir` | `SUBCONVERTER_DIR` | `<仓库>/subconverter` | subconverter 输出与运行目录（完整解压到此目录） |
+| `--gh-proxy` | `GH_PROXY` | 空 | GitHub 下载 URL 前缀镜像，支持逗号分隔多个，优先镜像、失败回退直连；不作用于 `nightly.link` |
+| `--proxy` | `DOWNLOAD_PROXY` | 系统 / `HTTPS_PROXY` | HTTP/SOCKS 网络代理地址，请求通过该代理发出（与 `--gh-proxy` 镜像前缀机制不同） |
+| `--mihomo-version` | `MIHOMO_VERSION` | `latest` | mihomo 版本 tag（如 `v1.19.36`，纯数字开头会自动补 `v`） |
+| `--subconverter-version` | `SUBCONVERTER_VERSION` | `latest` | subconverter release tag（作用于 release 类源） |
+| `--subconverter-sources` | `SUBCONVERTER_SOURCES` | `extended,asdlok-actions,asdlok-release` | subconverter 源优先级列表（逗号分隔）；传 `none` 表示不使用任何默认源 |
+| `--mihomo-url` | `MIHOMO_URL` | 空 | 自定义 mihomo 下载地址或模板（支持 `{version}`/`{tag}`、`{os}`、`{arch}` 占位符）；失败后回退官方默认源 |
+| `--subconverter-url` | `SUBCONVERTER_URL` | 空 | 自定义 subconverter 包地址或模板（支持 `{version}`/`{tag}`、`{os}`、`{arch}`）；失败后再按 `--subconverter-sources` 回退，配合 `--subconverter-sources none` 可只使用此地址 |
+| `--emoji-custom` | `EMOJI_CUSTOM` | 自动探测 | 自定义 emoji 规则 TOML 文件路径 |
+| `--force` | `BINARIES_FORCE` | `false` | 即使本地已有可用二进制也强制重新下载（环境变量用 `1`/`true`/`yes`/`on`） |
+| `--retries` | `DOWNLOAD_RETRIES` | `4` | 单个下载 URL 失败后的最大重试次数（指数退避；`403`/`404`/`410` 不重试直接换下一候选） |
+| `--timeout` | `DOWNLOAD_TIMEOUT` | `60` | 单次网络请求超时秒数 |
+
+另外，`.sh` 脚本支持通过 `PYTHON_BIN` 指定 Python 解释器（默认自动检测可运行的 `python3` 或 `python`）。
+
+### 自定义 Emoji 规则（追加而非替换）
+
+- `subconverter/emoji.custom.toml` 已随仓库跟踪（原项目的特调规则完整保存在此），`subconverter/` 目录下的其余运行时文件均被 `.gitignore` 忽略。
+- 每次确保 subconverter 可用时（无论是本地已有还是刚下载），都会把自定义规则**追加**到上游默认的 `snippets/emoji.toml` 后面，**不会整文件覆盖上游默认规则**。
+- 自定义文件查找优先级：
+  1. 参数或环境变量显式指定的 `--emoji-custom` / `EMOJI_CUSTOM`；
+  2. subconverter 运行目录下的 `emoji.custom.toml`（例如通过 `--subconverter-dir` 指定的目录）；
+  3. 仓库自带的 `<仓库>/subconverter/emoji.custom.toml`。
+- 上游默认内容缓存在 `<sub_dir>/.emoji.default.toml`，因此合并可重复执行且幂等（内容未变化时不会重写 `snippets/emoji.toml`）。合并结果会通过 TOML 语法校验，格式错误会直接报错提示。自定义文件格式与 `snippets/emoji.toml` 相同（`[[emoji]]` 下写 `match` 正则和 `emoji` 字符串）。
+
+### 运行期按需下载与 CI / Docker
+
+- `collect.py` / `process.py` 在活性检测前会调用 `ensure_mihomo`（默认目录 `clash/`）；若准备失败，按降级策略跳过活性检测而不是直接崩溃。`subconverter.convert` 会在转换前调用 `subconverter_command` 确保二进制、完整运行文件、`pref.toml` 和 emoji 规则就绪。
+- GitHub Actions 流水线在任务前执行 `python3 subscribe/binaries.py` 预下载，并用 `actions/cache@v6` 按周缓存二进制与 subconverter 运行时，减少每次拉取开销。
+- Docker 构建阶段默认执行 `python subscribe/binaries.py` 预下载（可通过 `docker build --build-arg GH_PROXY=<镜像前缀> ...` 指定镜像加速）。
+
+### 历史与旧克隆说明
+
+仓库已重写历史以彻底剥离旧二进制和旧 `subconverter/` 目录，并删除了全部历史 tag。旧本地克隆与新历史不兼容，建议重新 `git clone`；若想保留旧克隆，请先备份未推送提交后再对齐远端 `main`。
 
 ## 配置详解
 
@@ -885,13 +1003,14 @@ GH_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
 | 格式键名  | 说明                     | 适用客户端                |
 | --------- | ------------------------ | ------------------------- |
 | `clash`   | Clash 配置文件           | Clash for Windows, ClashX |
-| `v2ray`   | V2Ray 订阅链接（Base64） | V2RayN, V2RayNG           |
+| `mixed`   | 通用节点链接列表 | V2RayN, V2RayNG 等 |
 | `singbox` | SingBox 配置文件         | SingBox                   |
-| `mixed`   | 混合格式                 | 多种客户端                |
 | `ss`      | Shadowsocks 格式         | SS 客户端                 |
 | `ssr`     | ShadowsocksR 格式        | SSR 客户端                |
 
-**完整支持列表**：参见 [subconverter 文档](https://github.com/asdlokj1qpi233/subconverter#supported-types)
+**关于 `v2ray` / `v2rayn`**：配置或命令行中仍可填写 `v2ray`、`v2rayn`，程序会自动映射为 `mixed`（生成 `mixed.txt`，`generate.ini` 中写入 `target=mixed`）。建议新配置直接使用 `mixed`。
+
+**完整支持列表**：`clash`、`singbox`、`mixed`、`clashr`、`quan`、`quanx`、`loon`、`ss`、`sssub`、`ssd`、`ssr`、`surfboard`、`surge`。
 
 #### 地理位置规范化 (regularize)
 
@@ -912,7 +1031,7 @@ GH_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
             "list_only": true,
             "targets": {
                 "clash": "premium-clash",
-                "v2ray": "premium-v2ray",
+                "mixed": "premium-v2ray",
                 "singbox": "premium-singbox"
             },
             "regularize": {
@@ -927,7 +1046,7 @@ GH_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
             "list_only": false,
             "targets": {
                 "clash": "free-clash",
-                "v2ray": "free-v2ray"
+                "mixed": "free-v2ray"
             }
         },
         "backup": {
@@ -1279,7 +1398,7 @@ python subscribe/collect.py -g username/gist-id -k your-token
 python subscribe/collect.py \
     -g username/gist-id \
     -k your-token \
-    -t clash v2ray singbox \  # 输出格式
+    -t clash mixed singbox \  # 输出格式
     -n 32 \                   # 线程数
     -p 10 \                   # 最大爬取页数
     -f 50 \                   # 最小剩余流量（GB）
@@ -1431,7 +1550,7 @@ echo "$(date): 处理完成" >> /var/log/aggregator.log
         "premium": {
             "targets": {
                 "clash": "premium-clash",
-                "v2ray": "premium-v2ray"
+                "mixed": "premium-v2ray"
             }
         },
         "free": {
@@ -1532,8 +1651,19 @@ export PUSH_TOKEN=your_valid_token
 # 解决方案：清理旧文件或升级存储计划
 ```
 
-### 调试与日志
-启用详细日志记录：
+**二进制下载与转换问题**
+
+- 下载失败或超时：优先用一键脚本预下载并加上镜像或网络代理：
+  ```bash
+  ./cmd/download-binaries.sh --gh-proxy https://your-mirror.example --retries 5
+  # 或使用 HTTP/SOCKS 网络代理
+  ./cmd/download-binaries.sh --proxy http://127.0.0.1:7890
+  ```
+- subconverter Actions 源失败：属正常现象（`nightly.link` 故障或上游 artifact 超过保留期），默认链路会自动回退到 `asdlok-release`；也可手动指定顺序 `--subconverter-sources extended,asdlok-release`。
+- 本地残留旧的 LFS 指针小文件：删掉 `clash/` 下的指针文件后执行 `./cmd/download-binaries.sh --force`。
+- Windows `.7z` 解压失败（仅兜底源涉及）：执行 `pip install py7zr` 或安装 7-Zip，也可改用 `--subconverter-sources extended` 下载 zip 格式。
+
+### 调试与日志启用详细日志记录：
 ```bash
 # 设置日志级别
 export LOG_LEVEL=DEBUG

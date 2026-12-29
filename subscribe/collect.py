@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-import executable
+import binaries
 import pipeline
 import push
 import utils
@@ -202,7 +202,7 @@ def aggregate(args: argparse.Namespace) -> None:
 
         return utils.trim(words[0]), utils.trim(words[1])
 
-    clash_bin, subconverter_bin = executable.which_bin()
+    clash_bin, subconverter_bin = binaries.which_bin()
     display = not args.invisible
 
     subscribes_file = "subscribes.txt"
@@ -247,11 +247,18 @@ def aggregate(args: argparse.Namespace) -> None:
         sys.exit(0)
 
     nodes, workspace = [], os.path.join(PATH, "clash")
+    skip_alive_check = args.skip
+    binpath = os.path.join(workspace, clash_bin)
+    if not skip_alive_check:
+        try:
+            binpath = binaries.ensure_mihomo(mihomo_dir=workspace)
+        except Exception as exc:
+            logger.error(f"cannot prepare mihomo binary, skip liveness check: {exc}")
+            skip_alive_check = True
 
-    if args.skip:
+    if skip_alive_check:
         nodes = clash.filter_proxies(proxies).get("proxies", [])
     else:
-        binpath = os.path.join(workspace, clash_bin)
         confif_file = "config.yaml"
         proxies = clash.generate_config(workspace, list(proxies), confif_file)
 
@@ -320,12 +327,11 @@ def aggregate(args: argparse.Namespace) -> None:
     subconverter.clear_conf(generate_conf)
 
     targets, records = [], {}
-    for target in args.targets:
-        target = utils.trim(target).lower()
+    for target in dict.fromkeys(subconverter.normalize_target(t) for t in args.targets):
         convert_name = f'convert_{target.replace("&", "_").replace("=", "_")}'
 
         filename = subconverter.get_filename(target=target)
-        list_only = False if target == "v2ray" or target == "mixed" or "ss" in target else not args.all
+        list_only = False if target == "mixed" or "ss" in target else not args.all
         targets.append((convert_name, filename, target, list_only, args.ignore_default_filters))
 
     for t in targets:
@@ -568,9 +574,9 @@ if __name__ == "__main__":
         "-t",
         "--targets",
         nargs="+",
-        choices=subconverter.CONVERT_TARGETS,
-        default=["clash", "v2ray", "singbox"],
-        help=f"choose one or more generated profile type. default to clash, v2ray and singbox. supported: {subconverter.CONVERT_TARGETS}",
+        choices=[*subconverter.CONVERT_TARGETS, "v2ray", "v2rayn"],
+        default=["clash", "mixed", "singbox"],
+        help=f"choose one or more generated profile type. v2ray and v2rayn are aliases of mixed. default to clash, mixed and singbox. supported: {[*subconverter.CONVERT_TARGETS, 'v2ray', 'v2rayn']}",
     )
 
     parser.add_argument(

@@ -18,7 +18,6 @@ TValue = TypeVar("TValue")
 
 CONVERT_TARGETS = [
     "clash",
-    "v2ray",
     "singbox",
     "mixed",
     "clashr",
@@ -32,6 +31,18 @@ CONVERT_TARGETS = [
     "surfboard",
     "surge",
 ]
+
+TARGET_ALIASES = {
+    "v2ray": "mixed",
+    "v2rayn": "mixed",
+}
+
+
+def normalize_target(target: str) -> str:
+    value = utils.trim(str(target or "")).lower()
+    goal, sep, suffix = value.partition("&")
+    goal = TARGET_ALIASES.get(goal, goal)
+    return f"{goal}{sep}{suffix}" if sep else goal
 
 
 def _parse_source_rule(obj: ObjectNode) -> dict[str, object]:
@@ -776,11 +787,12 @@ class GroupConfig:
         if obj.has("targets"):
             mapping = obj.field("targets").object()
             for key in mapping.keys():
-                category = utils.trim(str(key)).lower()
-                if not category:
+                raw_category = utils.trim(str(key)).lower()
+                if not raw_category:
                     mapping.field(key).fail("contains an empty type")
+                category = normalize_target(raw_category)
                 if category not in CONVERT_TARGETS:
-                    mapping.field(key).fail(f"contains unsupported type: {category}")
+                    mapping.field(key).fail(f"contains unsupported type: {raw_category}")
                 value = mapping.field(key).value
                 if not isinstance(value, str) or not utils.trim(value):
                     mapping.field(key).fail("must be a storage item name")

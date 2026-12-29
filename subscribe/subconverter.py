@@ -5,10 +5,14 @@
 
 import contextlib
 import hashlib
+import http.server
 import os
 import re
 import tempfile
+import threading
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from threading import Lock
 
@@ -22,8 +26,9 @@ try:
 except ImportError:
     msvcrt = None
 
+import binaries
 import utils
-from config.models import CONVERT_TARGETS
+from config.models import CONVERT_TARGETS, normalize_target
 from logger import logger
 
 PATH = os.path.abspath(os.path.dirname(os.path.dirname(__file__)))
@@ -32,6 +37,7 @@ FILE_LOCK = Lock()
 LOCK_TIMEOUT = 30.0
 LOCK_POLL_INTERVAL = 0.05
 SECTION_HEADER = re.compile(r"^\s*\[([^\[\]\r\n]+)\]\s*$")
+URL_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 
 
 def _section_key(name: str) -> str:
@@ -201,7 +207,7 @@ def _remove_section_unlocked(filepath: str, name: str) -> bool:
 
 
 def get_filename(target: str) -> str:
-    target = utils.trim(target).lower()
+    target = normalize_target(target)
 
     if target not in set(CONVERT_TARGETS):
         return ""
@@ -210,7 +216,7 @@ def get_filename(target: str) -> str:
         extension = "yaml"
     elif target == "singbox":
         extension = "json"
-    elif target == "v2ray" or target == "mixed":
+    elif target == "mixed":
         extension = "txt"
     else:
         extension = "conf"
@@ -240,10 +246,10 @@ def generate_conf(
         goal, version = "", None
 
         if "&" not in target:
-            goal = target.strip()
+            goal = normalize_target(target)
         else:
             words = target.split("&", maxsplit=1)
-            goal = words[0].strip()
+            goal = normalize_target(words[0])
 
             array = words[1].strip().split("=", maxsplit=1)
             if len(array) == 2 and utils.is_number(array[1]):
@@ -315,23 +321,166 @@ def clear_conf(filepath: str) -> bool:
         return False
 
 
-def convert(binname: str, artifact: str = "", cleanup: bool = False) -> bool:
-    binpath = os.path.join(PATH, "subconverter", binname)
-    utils.chmod(binpath)
-    args = [binpath, "-g"]
+def _resolve_local_source(raw: str, base_dir: Path) -> Path | None:
+    try:
+        if raw.lower().startswith("file://"):
+            local_path = urllib.request.url2pathname(urllib.parse.urlsplit(raw).path)
+            candidates = [Path(local_path)]
+        else:
+            candidate = Path(raw).expanduser()
+            candidates = [candidate] if candidate.is_absolute() else [base_dir / candidate, Path.cwd() / candidate]
+
+        for item in candidates:
+            if item.is_file():
+                return item.resolve()
+    except OSError:
+        return None
+    return None
+
+
+def _source_content_type(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix in (".yaml", ".yml"):
+        return "text/yaml; charset=utf-8"
+    if suffix == ".json":
+        return "application/json; charset=utf-8"
+    return "text/plain; charset=utf-8"
+
+
+@contextlib.contextmanager
+def _local_source_bridge(filepath: str, artifact: str):
+    routes: dict[str, tuple[bytes, str]] = {}
+    replacements: list[tuple[str, str, str]] = []
+    server: http.server.ThreadingHTTPServer | None = None
+    thread: threading.Thread | None = None
+
+    try:
+        with _file_lock(filepath):
+            preamble, sections = _parse_sections(_read_config_unlocked(filepath))
+            target_keys = [_section_key(artifact)] if artifact else list(sections.keys())
+            pending: list[tuple[str, str, Path]] = []
+
+            for key in target_keys:
+                for line in sections.get(key, []):
+                    stripped = line.strip()
+                    if not stripped or stripped.startswith("#") or "=" not in line:
+                        continue
+                    option, value = line.split("=", 1)
+                    if option.strip().casefold() != "url":
+                        continue
+                    raw = value.strip()
+                    if not raw or "|" in raw:
+                        continue
+                    if URL_SCHEME.match(raw) and not raw.lower().startswith("file://"):
+                        continue
+                    resolved = _resolve_local_source(raw, Path(filepath).resolve().parent)
+                    if resolved is not None:
+                        pending.append((key, line, resolved))
+
+            if pending:
+                class _LocalSourceHandler(http.server.BaseHTTPRequestHandler):
+                    def do_GET(self) -> None:
+                        route = urllib.parse.urlsplit(self.path).path
+                        entry = routes.get(route)
+                        if entry is None:
+                            self.send_response(404)
+                            self.send_header("Content-Length", "0")
+                            self.end_headers()
+                            return
+
+                        body, content_type = entry
+                        self.send_response(200)
+                        self.send_header("Content-Type", content_type)
+                        self.send_header("Content-Length", str(len(body)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        self.wfile.write(body)
+
+                    def log_message(self, format: str, *args) -> None:
+                        return
+
+                server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _LocalSourceHandler)
+                server.daemon_threads = True
+                port = server.server_port
+                seen_paths: dict[Path, str] = {}
+
+                for key, old_line, path in pending:
+                    token = seen_paths.get(path)
+                    if token is None:
+                        token = f"/local/{len(routes)}/{urllib.parse.quote(path.name)}"
+                        routes[token] = (path.read_bytes(), _source_content_type(path))
+                        seen_paths[path] = token
+                    new_line = f"url=http://127.0.0.1:{port}{token}"
+                    lines = sections[key]
+                    for index, existing in enumerate(lines):
+                        if existing == old_line:
+                            lines[index] = new_line
+                            break
+                    replacements.append((key, old_line, new_line))
+
+                _write_config_unlocked(filepath, _render_sections(preamble, sections))
+                thread = threading.Thread(
+                    target=server.serve_forever,
+                    kwargs={"poll_interval": 0.1},
+                    daemon=True,
+                )
+                thread.start()
+
+        yield
+    finally:
+        if server is not None:
+            if thread is not None and thread.is_alive():
+                server.shutdown()
+            server.server_close()
+            if thread is not None:
+                thread.join(timeout=5)
+
+        if replacements:
+            try:
+                with _file_lock(filepath):
+                    if os.path.isfile(filepath):
+                        preamble, sections = _parse_sections(_read_config_unlocked(filepath))
+                        modified = False
+                        for key, old_line, new_line in replacements:
+                            lines = sections.get(key)
+                            if not lines:
+                                continue
+                            for index, existing in enumerate(lines):
+                                if existing == new_line:
+                                    lines[index] = old_line
+                                    modified = True
+                                    break
+                        if modified:
+                            _write_config_unlocked(filepath, _render_sections(preamble, sections))
+            except Exception as exc:
+                logger.error(f"cannot restore local source entries in generate config: {exc}")
+
+
+def convert(binname: str = "", artifact: str = "", cleanup: bool = False, sub_dir: str = "") -> bool:
+    s_dir = os.path.abspath(sub_dir) if sub_dir else getpath()
+    try:
+        prefix, pref = binaries.subconverter_command(sub_dir=s_dir)
+    except Exception as exc:
+        logger.error(f"cannot prepare subconverter binary: {exc}")
+        return False
+
+    utils.chmod(os.path.join(s_dir, binaries.subconverter_bin_name()))
+    args = list(prefix) + ["-g", "-f", pref]
     if artifact is not None and "" != artifact:
         args.append("--artifact")
         args.append(artifact)
 
-    generate_conf = os.path.join(PATH, "subconverter", "generate.ini")
+    conf_path = os.path.join(s_dir, "generate.ini")
     try:
-        success, _ = utils.cmd(args)
+        with _local_source_bridge(conf_path, artifact):
+            success, _ = utils.cmd(args)
     except Exception as exc:
         logger.error(f"cannot execute subconverter: {exc}")
         return False
+    finally:
+        if cleanup and artifact:
+            remove_conf(conf_path, artifact)
 
-    if cleanup and artifact:
-        remove_conf(generate_conf, artifact)
     return success
 
 

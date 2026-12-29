@@ -5,6 +5,7 @@ import random
 import subprocess
 import time
 
+import binaries
 import utils
 import workflow
 import yaml
@@ -168,7 +169,11 @@ def check_alive_proxies(
     if not checks:
         return nochecks
 
-    binpath = os.path.join(workspace, clash_bin)
+    try:
+        binpath = binaries.ensure_mihomo(mihomo_dir=workspace)
+    except Exception as exc:
+        logger.error(f"prepare mihomo binary failed, skip liveness check: {exc}")
+        return proxies
     utils.chmod(binpath)
     logger.info(f"startup clash now, workspace: {workspace}, config: {filename}")
     process = subprocess.Popen([binpath, "-d", workspace, "-f", os.path.join(workspace, filename)])

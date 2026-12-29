@@ -3,6 +3,7 @@
 ## Table of Contents
 - [Usage Guide](#usage-guide)
 - [Quick Start](#quick-start)
+- [On-Demand Binaries and Download Customization](#on-demand-binaries-and-download-customization)
 - [Configuration Guide](#configuration-guide)
 - [Troubleshooting](#troubleshooting)
 
@@ -256,17 +257,29 @@ sudo apt-get install git curl wget
 git clone https://github.com/wzdnzd/aggregator.git
 cd aggregator
 ```
+> Git LFS has been removed. A normal clone is all you need.
 
 2. **Install dependencies**
 ```bash
 pip install -r requirements.txt
 ```
 
-3. **Download required binaries**
+3. **Prepare required binaries (optional)**
+mihomo and subconverter are downloaded automatically on first use. To prepare them ahead of time (or into a custom directory), run one of the repository-local wrapper scripts (they invoke the local `subscribe/binaries.py` directly):
 ```bash
-# The system will automatically download clash and subconverter binaries
-# Or manually place them in the appropriate directories
+# Linux / macOS / Git Bash
+./cmd/download-binaries.sh
+
+# Windows PowerShell
+.\cmd\download-binaries.ps1
+
+# Windows CMD
+cmd\download-binaries.cmd
+
+# Custom shared destination directory
+./cmd/download-binaries.sh --dest /path/to/bin
 ```
+See [On-Demand Binaries and Download Customization](#on-demand-binaries-and-download-customization) for sources, fallbacks and all options.
 
 ### Environment Configuration
 Create a `.env` file in the project root:
@@ -291,6 +304,92 @@ SKIP_REMARK=false
 # Custom settings
 CUSTOMIZE_LINK=https://your-custom-airport-list.com
 ```
+
+## On-Demand Binaries and Download Customization
+
+### Core Behavior
+
+1. **Local first**: if the target binary already exists, is non-empty and is not a Git LFS pointer file, it is used directly (no size or version checks). Downloads happen only when missing/unusable, with automatic retries and candidate fallback.
+2. **Unified names**:
+   - mihomo: `mihomo` (Linux/macOS) or `mihomo.exe` (Windows), default `<repo>/clash/`.
+   - subconverter: `subconverter` (Linux/macOS) or `subconverter.exe` (Windows), default `<repo>/subconverter/`.
+3. **Legacy mihomo rename**: legacy local names such as `clash/clash-windows-amd.exe` or `clash/clash-linux-amd` are **renamed** to `mihomo[.exe]` by default rather than copied.
+4. **Priority**: command-line flags > environment variables > built-in defaults. Pass `--force` to re-download even when a usable local binary exists.
+
+### Download Sources and Fallback
+
+#### mihomo
+
+- Default source: [MetaCubeX/mihomo Releases](https://github.com/MetaCubeX/mihomo/releases) (resolves the latest tag via `version.txt` with `releases/latest` redirect fallback, or use `--mihomo-version`).
+- Assets: `mihomo-{os}-{arch}-{tag}.gz` (Linux/macOS standard build) and `mihomo-windows-{arch}-{tag}.zip` (Windows). `clash/Country.mmdb` remains tracked in Git.
+
+#### subconverter
+
+Default `--subconverter-sources` order: `extended,asdlok-actions,asdlok-release`:
+
+| Source key | Origin | Platforms | Notes |
+| ---------- | ------ | --------- | ----- |
+| `extended` | [Aethersailor/SubConverter-Extended](https://github.com/Aethersailor/SubConverter-Extended/releases) | Windows amd64, Linux amd64/arm64/armv7 (**skipped on macOS**) | Preferred. Verifies `SHA256SUMS` when reachable and extracts/copies the full runtime into the subconverter directory. Upstream `Custom_Clash.ini` is left at its default. |
+| `asdlok-actions` | [asdlokj1qpi233/subconverter Actions](https://github.com/asdlokj1qpi233/subconverter/actions) | `build.yml` artifacts | Downloads zip via `nightly.link` without any GitHub token. `--gh-proxy` is not applied to `nightly.link`. Automatically falls back if artifacts are expired or `nightly.link` fails. |
+| `asdlok-release` | [asdlokj1qpi233/subconverter Releases](https://github.com/asdlokj1qpi233/subconverter/releases) | Prebuilt Linux/macOS/Windows arches | Fallback. `.tar.gz` on Linux/macOS, `.7z` on Windows (extraction tries `py7zr`, `7z`/`7za`, then Windows `tar.exe`). |
+
+- Custom `--subconverter-url` or `--mihomo-url` URLs are tried **first**, then default sources as fallback. For subconverter, combine with `--subconverter-sources none` to forbid default source fallback (mihomo always falls back to its official release if the custom URL fails).
+- Extended rejects local file paths in `generate.ini` (`untrusted_source`). During `subconverter.convert`, local intermediate files referenced by `url=` are temporarily served on `127.0.0.1` (random port, in-memory read-only HTTP) and restored afterwards. On Linux, bundled dynamic loaders (`ld-linux-*.so*`) are used automatically when present.
+
+### `cmd/` One-Line Scripts
+
+All scripts live in `cmd/`, resolve `../subscribe/binaries.py` relative to themselves and forward every argument unchanged:
+
+| Shell | One-line command (from repository root) |
+| ----- | --------------------------------------- |
+| Linux / macOS / Git Bash | `./cmd/download-binaries.sh` or `sh cmd/download-binaries.sh` |
+| Windows PowerShell (5.1 / 7+) | `.\cmd\download-binaries.ps1` (or `pwsh -NoLogo -NoProfile -File .\cmd\download-binaries.ps1`) |
+| Windows CMD | `cmd\download-binaries.cmd` |
+
+Examples:
+```bash
+./cmd/download-binaries.sh --only mihomo --mihomo-dir /data/bin
+.\cmd\download-binaries.ps1 --only subconverter --subconverter-dir D:\aggregator-sub --gh-proxy https://your-mirror.example
+```
+
+### Options and Environment Variables
+
+| Option | Environment variable | Default | Description |
+| ------ | -------------------- | ------- | ----------- |
+| `--only` | `BINARIES_ONLY` | `all` | Prepare only `all`, `mihomo` or `subconverter` |
+| `--dest` | `BINARIES_DEST` | empty | Shared output directory for both components |
+| `--mihomo-dir` | `MIHOMO_DIR` | `<repo>/clash` | mihomo output directory |
+| `--subconverter-dir` | `SUBCONVERTER_DIR` | `<repo>/subconverter` | subconverter runtime/extraction directory |
+| `--gh-proxy` | `GH_PROXY` | empty | Comma-separated GitHub URL prefix mirrors (tried before direct URL; not applied to `nightly.link`) |
+| `--proxy` | `DOWNLOAD_PROXY` | system / `HTTPS_PROXY` | HTTP/SOCKS network proxy URL (distinct from URL prefix mirrors) |
+| `--mihomo-version` | `MIHOMO_VERSION` | `latest` | mihomo release tag (leading digits get a `v` prefix) |
+| `--subconverter-version` | `SUBCONVERTER_VERSION` | `latest` | subconverter release tag for release-based sources |
+| `--subconverter-sources` | `SUBCONVERTER_SOURCES` | `extended,asdlok-actions,asdlok-release` | Comma-separated source priority; `none` disables default sources |
+| `--mihomo-url` | `MIHOMO_URL` | empty | Custom mihomo URL/template (`{version}`/`{tag}`, `{os}`, `{arch}` placeholders supported) |
+| `--subconverter-url` | `SUBCONVERTER_URL` | empty | Custom subconverter archive URL/template (`{version}`/`{tag}`, `{os}`, `{arch}` supported) |
+| `--emoji-custom` | `EMOJI_CUSTOM` | auto-detect | Path to custom emoji rules TOML |
+| `--force` | `BINARIES_FORCE` | `false` | Re-download even if a usable local binary exists (`1`/`true`/`yes`/`on` for env) |
+| `--retries` | `DOWNLOAD_RETRIES` | `4` | Max retries per download URL (exponential backoff; `403`/`404`/`410` skip immediately) |
+| `--timeout` | `DOWNLOAD_TIMEOUT` | `60` | Per-request network timeout in seconds |
+
+The `.sh` wrapper also honors `PYTHON_BIN` to select a specific Python interpreter. For Windows `.7z` archives, install `py7zr` or 7-Zip if neither `py7zr`, `7z`/`7za` nor system `tar.exe` can extract them.
+
+### Custom Emoji Rules (Appended, Not Replaced)
+
+- `subconverter/emoji.custom.toml` is tracked in Git and holds the project's tuned rules; other files under `subconverter/` are gitignored.
+- Custom rules are **appended** to the upstream `snippets/emoji.toml` on every preparation (both fresh downloads and local reuse) without replacing upstream rules.
+- Lookup order: `--emoji-custom` / `EMOJI_CUSTOM` -> `<sub_dir>/emoji.custom.toml` -> `<repo>/subconverter/emoji.custom.toml`.
+- The pristine upstream file is cached at `<sub_dir>/.emoji.default.toml`; merging is idempotent (file rewritten only when content changes) and validated with TOML parsing.
+
+### Runtime, CI and Docker
+
+- `collect.py` and `process.py` ensure mihomo is present before liveness checks (falling back to skipping checks if preparation fails). `subconverter.convert` ensures the binary, runtime files, `pref.toml` and emoji rules before converting.
+- GitHub Actions workflows run `python3 subscribe/binaries.py` before tasks and cache downloaded binaries per week via `actions/cache@v6`.
+- Docker builds pre-download binaries during `docker build` (supports `--build-arg GH_PROXY=<mirror-prefix>`).
+
+### History and Old Clones
+
+Large binaries and legacy `subconverter/` files were removed from Git history, historical tags were deleted, and the `manager` submodule was removed (the separate `proxy-manager` repository itself is unaffected). Existing local clones from before the rewrite should be re-cloned (or backed up and realigned to `origin/main`).
 
 ## Configuration Guide
 
@@ -510,10 +609,10 @@ Define output groups and format conversion:
         "premium": {                      // Group name
             "emoji": true,                // Add country emojis
             "list_only": true,                 // Generate proxy list
-            "targets": {                  // Output formats (keys must be supported by subconverter: https://github.com/asdlokj1qpi233/subconverter)
+            "targets": {                  // Output formats
                 "clash": "premium-clash",     // Storage key for Clash format
                 "singbox": "premium-singbox", // Storage key for SingBox format
-                "v2ray": "premium-v2ray"      // Storage key for V2Ray format
+                "mixed": "premium-v2ray"      // Storage key for mixed format ("v2ray"/"v2rayn" also accepted as aliases of "mixed")
             },
             "regularize": {               // Location regularization
                 "enable": false,
@@ -527,7 +626,7 @@ Define output groups and format conversion:
             "list_only": false,
             "targets": {
                 "clash": "free-clash",
-                "v2ray": "free-v2ray"
+                "mixed": "free-v2ray"
             }
         }
     }
@@ -843,7 +942,7 @@ python subscribe/collect.py -g username/gist-id -k your-token
 python subscribe/collect.py \
     -g username/gist-id \
     -k your-token \
-    -t clash v2ray singbox \  # Output formats
+    -t clash mixed singbox \  # Output formats
     -n 32 \                   # Threads
     -p 10 \                   # Max pages to crawl
     -f 50 \                   # Min remaining traffic (GB)
@@ -995,7 +1094,7 @@ echo "$(date): Processing completed" >> /var/log/aggregator.log
         "premium": {
             "targets": {
                 "clash": "premium-clash",
-                "v2ray": "premium-v2ray"
+                "mixed": "premium-v2ray"
             }
         },
         "free": {
@@ -1096,8 +1195,18 @@ export PUSH_TOKEN=your_valid_token
 # Solution: Clean up old files or upgrade storage plan
 ```
 
-### Debug and Logging
-Enable detailed logging:
+**Binary Download and Conversion Issues**
+
+- Download failures or timeouts: pre-download with a mirror prefix or a network proxy:
+  ```bash
+  ./cmd/download-binaries.sh --gh-proxy https://your-mirror.example --retries 5
+  ./cmd/download-binaries.sh --proxy http://127.0.0.1:7890
+  ```
+- `asdlok-actions` failures: expected when `nightly.link` errors or upstream artifacts expire; the default chain automatically falls back to `asdlok-release`. You can also pass `--subconverter-sources extended,asdlok-release`.
+- Leftover LFS pointer files: remove pointer files from `clash/` and run `./cmd/download-binaries.sh --force`.
+- Windows `.7z` extraction errors (fallback source only): run `pip install py7zr` or install 7-Zip, or use `--subconverter-sources extended` (zip).
+
+### Debug and LoggingEnable detailed logging:
 ```bash
 # Set log level
 export LOG_LEVEL=DEBUG

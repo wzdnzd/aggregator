@@ -16,21 +16,20 @@ ENV CUSTOMIZE_LINK=""
 # pip default index url
 ARG PIP_INDEX_URL="https://pypi.org/simple"
 
+# github download url prefix mirror (optional)
+ARG GH_PROXY=""
+
 WORKDIR /aggregator
 
-# copy files, only linux related files are needed
+# copy runtime files; binaries are downloaded on demand during build
 COPY requirements.txt /aggregator
-COPY subscribe /aggregator/subscribe 
-COPY clash/clash-linux-amd clash/Country.mmdb /aggregator/clash
-
-COPY subconverter /aggregator/subconverter
-RUN rm -rf subconverter/subconverter-darwin-amd \
-    && rm -rf subconverter/subconverter-darwin-arm \
-    && rm -rf subconverter/subconverter-linux-arm \
-    && rm -rf subconverter/subconverter-windows.exe
+COPY subscribe /aggregator/subscribe
+COPY clash/Country.mmdb /aggregator/clash/Country.mmdb
+COPY subconverter/emoji.custom.toml /aggregator/subconverter/emoji.custom.toml
 
 # install dependencies
-RUN pip install -i ${PIP_INDEX_URL} --no-cache-dir -r requirements.txt
+RUN pip install -i ${PIP_INDEX_URL} --no-cache-dir -r requirements.txt \
+    && python subscribe/binaries.py --gh-proxy "${GH_PROXY}"
 
 # start and run
 CMD ["python", "-u", "subscribe/collect.py", "--all", "--overwrite", "--skip"]

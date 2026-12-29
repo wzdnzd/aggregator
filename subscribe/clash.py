@@ -14,7 +14,7 @@ import urllib
 import urllib.parse
 from collections import defaultdict
 
-import executable
+import binaries
 import utils
 import yaml
 from logger import logger
@@ -172,13 +172,10 @@ def check(
 
 
 def is_mihomo() -> bool:
-    base = os.path.abspath(os.path.dirname(os.path.dirname(__file__)))
-    clash_bin, _ = executable.which_bin()
-    binpath = os.path.join(base, "clash", clash_bin)
-
     try:
-        utils.chmod(binpath)
+        binpath = binaries.ensure_mihomo()
         _, output = utils.cmd([binpath, "-v"], True)
         return re.search("Mihomo Meta", output, flags=re.I) is not None
-    except:
+    except Exception as exc:
+        logger.warning(f"cannot prepare mihomo binary: {exc}")
         return False
